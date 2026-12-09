@@ -84,6 +84,23 @@ curl -s -X POST http://localhost:8080/api/v1/chargers \
 
 Errors: `400` invalid data (with an `errors` list), `401` unauthenticated, `403` forbidden, `404` not found, `409` status conflict or duplicate code.
 
+## Production deployment
+
+Runs on `tcgserver` at **https://chargers.fahnlabs.cl** (Swagger UI at `/swagger-ui.html`), behind the shared Caddy of
+`/opt/emob` that terminates TLS. Its own PostgreSQL stays on an internal network.
+
+```bash
+bash scripts/deploy.sh
+```
+
+The script uploads the committed code (`git HEAD`, never uncommitted changes) to `/opt/fahnlabs-ev-chargers/app`,
+rebuilds with [`deploy/docker-compose.prod.yml`](deploy/docker-compose.prod.yml), waits for the health check and, the
+first time only, appends [`deploy/Caddyfile.chargers`](deploy/Caddyfile.chargers) to the shared Caddyfile (validated
+before reloading). On the first run it also creates `/opt/fahnlabs-ev-chargers/.env` with random secrets and passwords
+(see [`deploy/.env.example`](deploy/.env.example)); read them with `ssh tcgserver cat /opt/fahnlabs-ev-chargers/.env`.
+
+Requires a DNS `A` record `chargers.fahnlabs.cl → 190.114.254.47` (DNS only) for the HTTPS certificate.
+
 ## Tests
 
 ```bash

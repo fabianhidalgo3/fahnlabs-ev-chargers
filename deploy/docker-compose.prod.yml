@@ -1,0 +1,70 @@
+# Production stack on tcgserver, behind the shared Caddy of /opt/emob (network emob_default).
+# Caddy terminates TLS for chargers.fahnlabs.cl and proxies to fahnlabs-ev-chargers:8080.
+# Only Caddy publishes ports; the API and PostgreSQL stay on internal networks.
+#
+#   docker compose -f deploy/docker-compose.prod.yml --env-file ../.env up -d --build
+#
+# Settings and secrets come from /opt/fahnlabs-ev-chargers/.env (see deploy/.env.example).
+name: fahnlabs-ev-chargers
+
+x-restart: &restart
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  db:
+    <<: *restart
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: chargers
+      POSTGRES_USER: chargers
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chargers -d chargers"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 256m
+
+  api:
+    <<: *restart
+    build: { context: .. }
+    image: fahnlabs/ev-chargers
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/chargers
+      DB_USERNAME: chargers
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD is required}
+      OPERATOR_USERNAME: ${OPERATOR_USERNAME:-operator}
+      OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:?OPERATOR_PASSWORD is required}
+      # Behind Caddy: honour X-Forwarded-* so Location headers and Swagger use https://chargers.fahnlabs.cl
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+      JAVA_OPTS: -XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError
+      TZ: America/Santiago
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+    networks:
+      default: {}
+      emob:
+        aliases: [fahnlabs-ev-chargers]
+    mem_limit: 512m
+
+volumes:
+  pgdata:
+
+networks:
+  emob:
+    external: true
+    name: emob_default
