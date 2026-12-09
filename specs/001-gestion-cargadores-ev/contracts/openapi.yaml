@@ -1,0 +1,205 @@
+openapi: 3.0.3
+info:
+  title: API de Cargadores EV
+  version: v1
+  description: Contrato de diseño. La especificación viva se genera con springdoc en /v3/api-docs.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+paths:
+  /auth/token:
+    post:
+      summary: Obtener JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TokenRequest' }
+            example: { username: admin, password: admin123 }
+      responses:
+        '200': { description: Token emitido, content: { application/json: { schema: { $ref: '#/components/schemas/TokenResponse' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+  /cargadores:
+    get:
+      summary: Listar cargadores activos (ADMIN, OPERADOR)
+      parameters: [ { $ref: '#/components/parameters/page' }, { $ref: '#/components/parameters/size' } ]
+      responses:
+        '200': { description: Página de cargadores, content: { application/json: { schema: { $ref: '#/components/schemas/PageCargador' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+    post:
+      summary: Registrar cargador (ADMIN)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CrearCargadorRequest' }
+            example: { codigo: CHG-001, nombre: Cargador Plaza Norte, ubicacion: "Av. Américo Vespucio 1737, Huechuraba", potenciaKw: 50, tipoConector: CCS2 }
+      responses:
+        '201': { description: Creado, content: { application/json: { schema: { $ref: '#/components/schemas/Cargador' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+  /cargadores/{id}:
+    parameters: [ { $ref: '#/components/parameters/id' } ]
+    get:
+      summary: Ver cargador (ADMIN, OPERADOR)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Cargador' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+    put:
+      summary: Actualizar cargador (ADMIN)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActualizarCargadorRequest' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Cargador' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+    delete:
+      summary: Dar de baja cargador (ADMIN)
+      responses:
+        '204': { description: Dado de baja }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+  /cargadores/{id}/sesiones:
+    parameters: [ { $ref: '#/components/parameters/id' } ]
+    post:
+      summary: Iniciar sesión de carga (ADMIN, OPERADOR)
+      responses:
+        '201': { description: Sesión iniciada, content: { application/json: { schema: { $ref: '#/components/schemas/Sesion' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+    get:
+      summary: Historial paginado de sesiones (ADMIN, OPERADOR)
+      parameters: [ { $ref: '#/components/parameters/page' }, { $ref: '#/components/parameters/size' } ]
+      responses:
+        '200': { description: Página de sesiones, content: { application/json: { schema: { $ref: '#/components/schemas/PageSesion' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /sesiones/{id}:
+    parameters: [ { $ref: '#/components/parameters/id' } ]
+    get:
+      summary: Ver sesión (ADMIN, OPERADOR)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Sesion' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+  /sesiones/{id}/finalizar:
+    parameters: [ { $ref: '#/components/parameters/id' } ]
+    post:
+      summary: Finalizar sesión (ADMIN, OPERADOR)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FinalizarSesionRequest' }
+            example: { energiaKwh: 24.75 }
+      responses:
+        '200': { description: Finalizada, content: { application/json: { schema: { $ref: '#/components/schemas/Sesion' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    page: { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+    size: { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+  responses:
+    Problem:
+      description: Error (RFC 9457)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    TokenRequest:
+      type: object
+      required: [username, password]
+      properties: { username: { type: string }, password: { type: string } }
+    TokenResponse:
+      type: object
+      properties: { accessToken: { type: string }, tokenType: { type: string, example: Bearer }, expiresIn: { type: integer, example: 3600 } }
+    TipoConector: { type: string, enum: [TIPO_1, TIPO_2, CCS1, CCS2, CHADEMO, GBT, NACS] }
+    EstadoCargador: { type: string, enum: [DISPONIBLE, CARGANDO, FUERA_DE_SERVICIO] }
+    CrearCargadorRequest:
+      type: object
+      required: [codigo, nombre, ubicacion, potenciaKw, tipoConector]
+      properties:
+        codigo: { type: string, maxLength: 50, pattern: '^[A-Za-z0-9-]+$' }
+        nombre: { type: string, maxLength: 100 }
+        ubicacion: { type: string, maxLength: 255 }
+        potenciaKw: { type: number, minimum: 0, exclusiveMinimum: true, maximum: 1000 }
+        tipoConector: { $ref: '#/components/schemas/TipoConector' }
+        estado: { type: string, enum: [DISPONIBLE, FUERA_DE_SERVICIO] }
+    ActualizarCargadorRequest:
+      type: object
+      required: [nombre, ubicacion, potenciaKw, tipoConector, estado]
+      properties:
+        nombre: { type: string, maxLength: 100 }
+        ubicacion: { type: string, maxLength: 255 }
+        potenciaKw: { type: number }
+        tipoConector: { $ref: '#/components/schemas/TipoConector' }
+        estado: { type: string, enum: [DISPONIBLE, FUERA_DE_SERVICIO] }
+    Cargador:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        codigo: { type: string }
+        nombre: { type: string }
+        ubicacion: { type: string }
+        potenciaKw: { type: number }
+        tipoConector: { $ref: '#/components/schemas/TipoConector' }
+        estado: { $ref: '#/components/schemas/EstadoCargador' }
+        creadoEn: { type: string, format: date-time }
+        actualizadoEn: { type: string, format: date-time }
+    FinalizarSesionRequest:
+      type: object
+      required: [energiaKwh]
+      properties: { energiaKwh: { type: number, minimum: 0 } }
+    Sesion:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        cargadorId: { type: string, format: uuid }
+        estado: { type: string, enum: [EN_CURSO, FINALIZADA] }
+        inicio: { type: string, format: date-time }
+        fin: { type: string, format: date-time, nullable: true }
+        energiaKwh: { type: number, nullable: true }
+        duracionSegundos: { type: integer, nullable: true }
+    PageCargador:
+      type: object
+      properties:
+        content: { type: array, items: { $ref: '#/components/schemas/Cargador' } }
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer }
+        totalPages: { type: integer }
+    PageSesion:
+      type: object
+      properties:
+        content: { type: array, items: { $ref: '#/components/schemas/Sesion' } }
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer }
+        totalPages: { type: integer }
+    Problem:
+      type: object
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        errors:
+          type: array
+          items: { type: object, properties: { field: { type: string }, message: { type: string } } }
