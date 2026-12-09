@@ -14,19 +14,28 @@ CADDY=emob-caddy-1
 DOMAIN=chargers.fahnlabs.cl
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
+# One SSH connection for the whole run (the server's sshd penalises bursts of connections).
+SSH_OPTS=(-o ControlMaster=auto -o ControlPath="$HOME/.ssh/cm-%C" -o ControlPersist=120 -o ServerAliveInterval=15)
+export RSYNC_RSH="ssh ${SSH_OPTS[*]}"
+TARBALL=$(mktemp --suffix=.tar.gz)
+trap 'rm -f "$TARBALL"; ssh "${SSH_OPTS[@]}" -O exit "$HOST" 2>/dev/null || true' EXIT
+
 cd "$ROOT"
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "!! Uncommitted changes are NOT deployed (only git HEAD $(git rev-parse --short HEAD))."
 fi
 
 echo "==> Uploading $(git rev-parse --short HEAD)"
-ssh "$HOST" "rm -rf $REMOTE/app.new && mkdir -p $REMOTE/app.new"
-git archive --format=tar HEAD | ssh "$HOST" "tar -C $REMOTE/app.new -xf -"
+git archive --format=tar.gz -o "$TARBALL" HEAD
+ssh "${SSH_OPTS[@]}" "$HOST" "mkdir -p $REMOTE"
+rsync -az --partial "$TARBALL" "$HOST:$REMOTE/release.tar.gz"
 
 echo "==> Activating on the server"
-ssh "$HOST" "REMOTE=$REMOTE CADDYFILE=$CADDYFILE CADDY=$CADDY DOMAIN=$DOMAIN bash -s" <<'EOF'
+ssh "${SSH_OPTS[@]}" "$HOST" "REMOTE=$REMOTE CADDYFILE=$CADDYFILE CADDY=$CADDY DOMAIN=$DOMAIN bash -s" <<'EOF'
 set -euo pipefail
 cd "$REMOTE"
+rm -rf app.new && mkdir app.new
+tar -C app.new -xzf release.tar.gz && rm release.tar.gz
 
 # Secrets: generated once, then kept across deployments
 if [ ! -f .env ]; then
@@ -47,7 +56,9 @@ rm -rf app.old
 if [ -d app ]; then mv app app.old; fi
 mv app.new app
 
-docker compose -f app/deploy/docker-compose.prod.yml --env-file .env up -d --build --wait
+docker compose -f app/deploy/docker-compose.prod.yml --env-file .env up -d --build --wait --quiet-pull 2>&1 \
+  | grep -vE '^ *#|^ *=>' || true
+docker compose -f app/deploy/docker-compose.prod.yml --env-file .env ps --format '{{.Name}} {{.Status}}'
 
 # Add the Caddy block only the first time (append keeps the inode of the bind mount)
 if ! grep -q "^$DOMAIN {" "$CADDYFILE"; then
